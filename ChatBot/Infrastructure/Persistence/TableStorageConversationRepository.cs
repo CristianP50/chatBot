@@ -16,12 +16,12 @@ public class TableStorageConversationRepository : IConversationRepository
         _table = tableServiceClient.GetTableClient(TableName);
     }
 
-    public async Task<ConversationEntity> GetOrCreateAsync(string phoneNumber, CancellationToken cancellationToken = default)
+    public async Task<ConversationEntity> GetOrCreateAsync(string userId, string? numeroTelefono = null, CancellationToken cancellationToken = default)
     {
         await _table.CreateIfNotExistsAsync(cancellationToken).ConfigureAwait(false);
 
         var existing = await _table.GetEntityIfExistsAsync<ConversationEntity>(
-            phoneNumber, ConversationEntity.FixedRowKey, cancellationToken: cancellationToken).ConfigureAwait(false);
+            userId, ConversationEntity.FixedRowKey, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         if (existing.HasValue)
         {
@@ -30,9 +30,10 @@ public class TableStorageConversationRepository : IConversationRepository
 
         var created = new ConversationEntity
         {
-            PartitionKey = phoneNumber,
+            PartitionKey = userId,
             Estado = nameof(ConversationState.EsperandoMenuPrincipal),
-            UltimaInteraccionUtc = DateTimeOffset.UtcNow
+            UltimaInteraccionUtc = DateTimeOffset.UtcNow,
+            NumeroTelefono = numeroTelefono
         };
 
         try
@@ -44,7 +45,7 @@ public class TableStorageConversationRepository : IConversationRepository
         {
             // Carrera entre dos entregas casi simultáneas de Meta para el mismo usuario nuevo.
             var fresh = await _table.GetEntityAsync<ConversationEntity>(
-                phoneNumber, ConversationEntity.FixedRowKey, cancellationToken: cancellationToken).ConfigureAwait(false);
+                userId, ConversationEntity.FixedRowKey, cancellationToken: cancellationToken).ConfigureAwait(false);
             return fresh.Value;
         }
     }

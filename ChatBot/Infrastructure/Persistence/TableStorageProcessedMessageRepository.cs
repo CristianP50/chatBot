@@ -16,13 +16,13 @@ public class TableStorageProcessedMessageRepository : IProcessedMessageRepositor
         _table = tableServiceClient.GetTableClient(TableName);
     }
 
-    public async Task<bool> TryMarkAsProcessedAsync(string phoneNumber, string messageId, CancellationToken cancellationToken = default)
+    public async Task<bool> TryMarkAsProcessedAsync(string userId, string messageId, CancellationToken cancellationToken = default)
     {
         await _table.CreateIfNotExistsAsync(cancellationToken).ConfigureAwait(false);
 
         var entity = new ProcessedMessageEntity
         {
-            PartitionKey = phoneNumber,
+            PartitionKey = userId,
             RowKey = messageId,
             ProcesadoEnUtc = DateTimeOffset.UtcNow
         };

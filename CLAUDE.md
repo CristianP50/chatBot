@@ -38,33 +38,110 @@ Reglas de diseño que no se deben romper:
 - Responder 200 a Meta siempre que la firma sea válida, incluso si falló el envío de la respuesta
   (se loguea el error en App Insights, no se reintenta infinitamente).
 
+## Identidad del usuario: user_id (BSUID), no número de teléfono
+
+Desde 2026 Meta identifica a cada contacto con un **Business-Scoped User ID** (`user_id` en
+`contacts[]`, `from_user_id` en `messages[]`), además del `wa_id`/`from` tradicional. Motivo por
+el que NO usamos el número de teléfono como clave:
+- `wa_id`/`from` pueden venir **ausentes** del webhook si el usuario activó un username de
+  WhatsApp y no se cumplen ciertas condiciones de interacción reciente.
+- El `user_id` siempre está presente en todo webhook de mensaje entrante.
+- Si el usuario cambia de número, Meta regenera el `user_id` pero envía un evento de sistema
+  (`user_changed_number` / `user_changed_user_id`) con `previous_user_id` → `user_id`, pensado
+  para que el negocio re-enlace su propio registro. **Pendiente**: hoy no escuchamos ese evento;
+  si ocurre, el copropietario simplemente ve el menú de nuevo (impacto bajo, es solo navegación
+  de menú, no se pierde historial de negocio). Re-evaluar si se agrega historial persistente.
+- Para responder, el Graph API ahora acepta un campo `recipient` con el `user_id` (BSUID) en vez
+  de `to` con el número — así evitamos depender del teléfono también para el envío.
+- Fuente: [Business-scoped user IDs — Meta for Developers](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/).
+
+Por eso: `PartitionKey` de `Conversations` y `ProcessedMessages` = `user_id` (BSUID). El `wa_id`
+se guarda solo como dato informativo (`ConversationEntity.NumeroTelefono`), nunca como clave.
+
 ## Modelo de datos (Table Storage)
 
-- **Conversations**: PartitionKey = número E.164 sin `+` del copropietario, RowKey = `"STATE"`.
+- **Conversations**: PartitionKey = `user_id` (BSUID) del copropietario, RowKey = `"STATE"`.
   Campos: `Estado` (string del enum `ConversationState`), `DepartamentoSeleccionado`,
-  `OpcionSeleccionada`, `UltimaInteraccionUtc`.
+  `OpcionSeleccionada`, `UltimaInteraccionUtc`, `NumeroTelefono` (wa_id, opcional/informativo).
 - **Departments**: PartitionKey = `"Departamento"`, RowKey = id de departamento (ej. `Facturacion`,
   `ReportarPagos`). Campos: `Nombre`, `Orden`, `Activo`, `TieneSubmenu`, `MensajeDirecto`
   (usado cuando `TieneSubmenu = false`, ej. Reportar pagos).
 - **DepartmentOptions**: PartitionKey = id de departamento, RowKey = id de opción (ej.
   `EstadoCuenta`). Campos: `Etiqueta`, `NumeroAsesora`, `PlantillaMensaje`, `Orden`, `Activo`.
-- **ProcessedMessages**: PartitionKey = número del remitente, RowKey = `wamid` del mensaje de Meta.
-  Se inserta con `Add` (falla en 409 si ya existe) **antes** de procesar: es el mecanismo de
-  idempotencia, no una comprobación de lectura previa.
+  `NumeroAsesora` sigue siendo un número de teléfono real: es para construir el enlace público
+  `wa.me`, no para llamar al Graph API, así que el cambio de identidad de arriba no le aplica.
+- **ProcessedMessages**: PartitionKey = `user_id` (BSUID) del remitente, RowKey = `wamid` del
+  mensaje de Meta. Se inserta con `Add` (falla en 409 si ya existe) **antes** de procesar: es el
+  mecanismo de idempotencia, no una comprobación de lectura previa.
 
 ## Estados de conversación
 
 `EsperandoMenuPrincipal` → `EsperandoSubmenu` → `Redirigido` / `Completado`. Comandos globales en
 cualquier estado: "menú" (reinicia a `EsperandoMenuPrincipal`), "cancelar" (`Completado`).
 
+## Cliente de WhatsApp Cloud API (Etapa 2)
+
+- `IWhatsAppSender` (Application) expone solo dos operaciones: texto libre e interactive list,
+  usando `InteractiveListMessage`/`Section`/`Row` — un modelo propio, no la forma de Meta. Así,
+  quien construya un menú (Etapa 5) no depende del formato de Graph API.
+- `WhatsAppCloudApiClient` (Infrastructure/WhatsApp) traduce ese modelo a `SendTextMessageRequest` /
+  `SendInteractiveListRequest` y hace POST a `{PhoneNumberId}/messages`. **Siempre** envía por
+  `"recipient"` (BSUID) y omite `"to"` (ver sección de identidad de usuario más arriba); confirmado
+  contra la doc oficial de BSUID — aplica a todos los tipos de mensaje, no solo texto.
+- Falla de envío → `WhatsAppSendException` (status HTTP + código de error de Meta + fbtrace_id).
+  No se reintenta sola: Etapa 4 decide qué hacer (loguear y de todas formas responder 200 a Meta).
+- `IWebhookSignatureValidator` valida `X-Hub-Signature-256` con HMAC-SHA256 sobre el **body crudo**
+  (bytes, antes de cualquier deserialización) y comparación en tiempo constante
+  (`CryptographicOperations.FixedTimeEquals`) para evitar timing attacks.
+- `WhatsAppOptions` (Options/) se registra con `Configure<T>` desde la sección `WhatsApp` de la
+  configuración; en `local.settings.json`/Application Settings las claves van planas con `__`
+  (`WhatsApp__AccessToken`, etc.) — es la convención que Azure App Service traduce a `:` y que
+  también acepta Key Vault references sin tocar código.
+- DTOs del payload entrante (`Infrastructure/WhatsApp/Dtos/Inbound`) ya contemplan que `wa_id`/`from`
+  pueden venir null (username de WhatsApp) y que `statuses` (confirmaciones de entrega/lectura) no
+  son solicitudes del usuario: Etapa 3/4 deben ignorarlas explícitamente, no solo omitir su manejo.
+
+## Orquestador de conversación y menús (Etapa 3, absorbe la Etapa 5)
+
+La Etapa 5 ("construcción dinámica de menús y enlaces") se fusionó con la 3: el orquestador no
+tiene nada funcional que hacer sin poder construir un menú o un enlace, así que se implementaron
+juntas. El plan original de 6 etapas queda en 5.
+
+- `IConversationOrchestrator.HandleIncomingMessageAsync(IncomingUserMessage)` es el único punto de
+  entrada de la máquina de estados; no conoce la forma del webhook de Meta (eso es de Infra/Etapa 4).
+- Orden deliberado dentro de cada rama: **enviar primero, mutar el estado en memoria después**. El
+  guardado (`IConversationRepository.SaveAsync`) ocurre una sola vez, al final de
+  `HandleIncomingMessageAsync`. Si el envío lanza `WhatsAppSendException`, la mutación de estado
+  nunca se alcanza y el guardado tampoco se ejecuta: el usuario queda en el mismo estado, listo
+  para reintentar con su próximo mensaje, en vez de avanzar algo que nunca llegó a notificársele.
+- Comandos globales ("menu"/"menú"/"inicio"/"volver"/"regresar" → reinicia; "cancelar"/"cancel" →
+  `Completado`) se evalúan ANTES que el estado, en cualquier estado. Se normalizan quitando tildes
+  (Unicode NFD) y pasando a minúsculas, para que "menú" y "menu" sean equivalentes.
+- En `EsperandoMenuPrincipal` o `EsperandoSubmenu`, cualquier entrada no reconocida (texto libre,
+  tipo de mensaje no soportado como audio/imagen, id inactivo o inexistente) reenvía el menú o
+  submenú correspondiente — no hace falta distinguir "usuario nuevo" de "tecleó algo raro", el
+  resultado correcto es el mismo. En `Redirigido`/`Completado`, cualquier entrada que no sea un
+  comando global solo recuerda escribir "menú".
+- `IMenuPresenter`/`MenuPresenter` (Application) traduce `DepartmentEntity`/`DepartmentOptionEntity`
+  a `InteractiveListMessage`, respetando los límites reales de WhatsApp: título de fila ≤ 24
+  caracteres, descripción ≤ 72, botón ≤ 20, máx. 10 filas. Dos opciones del guion original del menú
+  ("Inquietudes de convivencia", "Emergencias fuera del horario laboral") superan los 24 caracteres
+  de título: se truncan con "…" y el texto completo se conserva en la descripción, así no se pierde
+  información frente al usuario aunque la tabla `DepartmentOptions` use etiquetas largas.
+- `IRedirectionLinkBuilder`/`RedirectionLinkBuilder` arma el `wa.me/<numero>?text=<mensaje>` desde
+  `DepartmentOptionEntity` (número y plantilla siempre de configuración, nunca fijos en código),
+  usando `Uri.EscapeDataString` — produce el mismo formato de codificación del ejemplo de Meta
+  (`%20`, `%2C`, etc.).
+
 ## Avance por etapas
 
 - [x] Etapa 1: Dominio + persistencia en Table Storage.
-- [ ] Etapa 2: Cliente WhatsApp Cloud API (envío, firma, DTOs).
-- [ ] Etapa 3: Orquestador de conversación.
-- [ ] Etapa 4: Function HTTP del webhook (GET/POST).
-- [ ] Etapa 5: Construcción dinámica de menús y enlaces wa.me.
-- [ ] Etapa 6: Configuración, secretos y datos semilla.
+- [x] Etapa 2: Cliente WhatsApp Cloud API (envío, firma, DTOs).
+- [x] Etapa 3: Orquestador de conversación + construcción de menús y enlaces wa.me.
+- [ ] Etapa 4: Function HTTP del webhook (GET/POST) — conecta firma + idempotencia + parsing de
+      payload + orquestador. Siguiente paso.
+- [ ] Etapa 5 (antes "6"): Configuración, secretos y datos semilla (poblar Departments/DepartmentOptions,
+      AccessToken/PhoneNumberId reales, Key Vault).
 
 Se desarrolla por etapas: no generar toda la solución de una sola vez, cada etapa entrega código
 funcional y se explica antes de seguir.
