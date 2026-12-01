@@ -86,8 +86,16 @@ cualquier estado: "menú" (reinicia a `EsperandoMenuPrincipal`), "cancelar" (`Co
   quien construya un menú (Etapa 5) no depende del formato de Graph API.
 - `WhatsAppCloudApiClient` (Infrastructure/WhatsApp) traduce ese modelo a `SendTextMessageRequest` /
   `SendInteractiveListRequest` y hace POST a `{PhoneNumberId}/messages`. **Siempre** envía por
-  `"recipient"` (BSUID) y omite `"to"` (ver sección de identidad de usuario más arriba); confirmado
-  contra la doc oficial de BSUID — aplica a todos los tipos de mensaje, no solo texto.
+  `"recipient"` (BSUID, ver sección de identidad de usuario más arriba) y **además** envía `"to"`
+  (el teléfono) cuando se conoce — `IWhatsAppSender.SendTextMessageAsync`/`SendInteractiveListAsync`
+  reciben un `recipientPhoneNumber` opcional para esto, que el orquestador llena con
+  `conversation.NumeroTelefono`. Motivo (confirmado empíricamente en diciembre 2026, no solo por
+  doc): el allow-list de números de destinatario del número de pruebas de Meta valida el campo
+  `"to"`, no `"recipient"` — enviando solo `"recipient"` Graph API devuelve 400
+  `(#131030) Recipient phone number not in allowed list` aunque el número sí esté permitido. Un
+  POST con ambos campos a la vez sí es aceptado por Graph API sin conflicto. Cuando no se conoce el
+  teléfono (usuario con username de WhatsApp, `wa_id` ausente) se omite `"to"` y se envía solo
+  `"recipient"`, como antes.
 - Falla de envío → `WhatsAppSendException` (status HTTP + código de error de Meta + fbtrace_id).
   No se reintenta sola: Etapa 4 decide qué hacer (loguear y de todas formas responder 200 a Meta).
 - `IWebhookSignatureValidator` valida `X-Hub-Signature-256` con HMAC-SHA256 sobre el **body crudo**

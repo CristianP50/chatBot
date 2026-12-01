@@ -4,7 +4,8 @@ namespace ChatBot.Infrastructure.WhatsApp.Dtos.Outbound;
 
 /// <summary>
 /// Cuerpo del POST a /{phone-number-id}/messages para un mensaje interactivo de tipo
-/// lista (hasta 10 filas por sección). Igual que el de texto, usa "recipient" (BSUID).
+/// lista (hasta 10 filas por sección). Igual que el de texto: "recipient" (BSUID) siempre,
+/// "to" (teléfono) además cuando se conoce (ver SendTextMessageRequest para el motivo).
 /// </summary>
 public class SendInteractiveListRequest
 {
@@ -13,6 +14,10 @@ public class SendInteractiveListRequest
 
     [JsonPropertyName("recipient_type")]
     public string RecipientType { get; set; } = "individual";
+
+    [JsonPropertyName("to")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? To { get; set; }
 
     [JsonPropertyName("recipient")]
     public string Recipient { get; set; } = string.Empty;

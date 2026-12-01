@@ -1,12 +1,15 @@
 namespace ChatBot.Application;
 
 /// <summary>
-/// Envío de mensajes salientes por el número central. Siempre dirige al destinatario por
-/// su user_id (BSUID), nunca por número de teléfono (ver CLAUDE.md, "Identidad del usuario").
+/// Envío de mensajes salientes por el número central. Dirige siempre al destinatario por su
+/// user_id (BSUID, ver CLAUDE.md "Identidad del usuario"); <paramref name="recipientPhoneNumber"/>
+/// es opcional y se añade además como "to" cuando se conoce, porque el allow-list de números
+/// de prueba de Meta solo valida ese campo (con "recipient" únicamente responde 131030 aunque
+/// el número esté permitido).
 /// </summary>
 public interface IWhatsAppSender
 {
-    Task SendTextMessageAsync(string recipientUserId, string text, CancellationToken cancellationToken = default);
+    Task SendTextMessageAsync(string recipientUserId, string? recipientPhoneNumber, string text, CancellationToken cancellationToken = default);
 
-    Task SendInteractiveListAsync(string recipientUserId, InteractiveListMessage list, CancellationToken cancellationToken = default);
+    Task SendInteractiveListAsync(string recipientUserId, string? recipientPhoneNumber, InteractiveListMessage list, CancellationToken cancellationToken = default);
 }

@@ -24,10 +24,11 @@ public class WhatsAppCloudApiClient : IWhatsAppSender
         _logger = logger;
     }
 
-    public async Task SendTextMessageAsync(string recipientUserId, string text, CancellationToken cancellationToken = default)
+    public async Task SendTextMessageAsync(string recipientUserId, string? recipientPhoneNumber, string text, CancellationToken cancellationToken = default)
     {
         var request = new SendTextMessageRequest
         {
+            To = string.IsNullOrEmpty(recipientPhoneNumber) ? null : recipientPhoneNumber,
             Recipient = recipientUserId,
             Text = new SendTextBody { Body = text }
         };
@@ -35,10 +36,11 @@ public class WhatsAppCloudApiClient : IWhatsAppSender
         await PostMessageAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task SendInteractiveListAsync(string recipientUserId, InteractiveListMessage list, CancellationToken cancellationToken = default)
+    public async Task SendInteractiveListAsync(string recipientUserId, string? recipientPhoneNumber, InteractiveListMessage list, CancellationToken cancellationToken = default)
     {
         var request = new SendInteractiveListRequest
         {
+            To = string.IsNullOrEmpty(recipientPhoneNumber) ? null : recipientPhoneNumber,
             Recipient = recipientUserId,
             Interactive = new InteractivePayload
             {

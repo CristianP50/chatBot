@@ -103,6 +103,7 @@ public class ConversationOrchestrator : IConversationOrchestrator
                     // Caso "Reportar pagos": no hay asesora ni submenú, solo instrucción directa.
                     await _sender.SendTextMessageAsync(
                         conversation.PartitionKey,
+                        conversation.NumeroTelefono,
                         department.MensajeDirecto ?? "Gracias, hemos recibido tu mensaje.",
                         cancellationToken).ConfigureAwait(false);
 
@@ -118,6 +119,7 @@ public class ConversationOrchestrator : IConversationOrchestrator
                     _logger.LogWarning("El departamento {DepartmentId} no tiene opciones activas configuradas.", department.RowKey);
                     await _sender.SendTextMessageAsync(
                         conversation.PartitionKey,
+                        conversation.NumeroTelefono,
                         "En este momento no hay opciones disponibles para ese departamento. Por favor intenta más tarde.",
                         cancellationToken).ConfigureAwait(false);
                     return;
@@ -125,6 +127,7 @@ public class ConversationOrchestrator : IConversationOrchestrator
 
                 await _sender.SendInteractiveListAsync(
                     conversation.PartitionKey,
+                    conversation.NumeroTelefono,
                     _menuPresenter.BuildSubmenu(department, options),
                     cancellationToken).ConfigureAwait(false);
 
@@ -158,6 +161,7 @@ public class ConversationOrchestrator : IConversationOrchestrator
                 var link = _linkBuilder.Build(option);
                 await _sender.SendTextMessageAsync(
                     conversation.PartitionKey,
+                    conversation.NumeroTelefono,
                     $"Para continuar con *{option.Etiqueta}*, pulsa el siguiente enlace y envía el mensaje que ya dejamos preparado:\n\n{link}",
                     cancellationToken).ConfigureAwait(false);
 
@@ -178,6 +182,7 @@ public class ConversationOrchestrator : IConversationOrchestrator
         var options = await _departments.GetActiveOptionsAsync(departmentId, cancellationToken).ConfigureAwait(false);
         await _sender.SendInteractiveListAsync(
             conversation.PartitionKey,
+            conversation.NumeroTelefono,
             _menuPresenter.BuildSubmenu(department, options),
             cancellationToken).ConfigureAwait(false);
     }
@@ -186,6 +191,7 @@ public class ConversationOrchestrator : IConversationOrchestrator
     {
         return _sender.SendTextMessageAsync(
             conversation.PartitionKey,
+            conversation.NumeroTelefono,
             "Tu solicitud anterior ya fue gestionada. Escribe *menú* si necesitas iniciar una nueva consulta.",
             cancellationToken);
     }
@@ -202,6 +208,7 @@ public class ConversationOrchestrator : IConversationOrchestrator
     {
         await _sender.SendTextMessageAsync(
             conversation.PartitionKey,
+            conversation.NumeroTelefono,
             "Listo, cancelamos tu solicitud. Escribe *menú* si necesitas ayuda nuevamente.",
             cancellationToken).ConfigureAwait(false);
 
@@ -216,6 +223,7 @@ public class ConversationOrchestrator : IConversationOrchestrator
             _logger.LogWarning("No hay departamentos activos configurados en la tabla Departments.");
             await _sender.SendTextMessageAsync(
                 conversation.PartitionKey,
+                conversation.NumeroTelefono,
                 "En este momento el menú no está disponible. Por favor intenta más tarde.",
                 cancellationToken).ConfigureAwait(false);
             return;
@@ -223,6 +231,7 @@ public class ConversationOrchestrator : IConversationOrchestrator
 
         await _sender.SendInteractiveListAsync(
             conversation.PartitionKey,
+            conversation.NumeroTelefono,
             _menuPresenter.BuildMainMenu(departments),
             cancellationToken).ConfigureAwait(false);
     }
