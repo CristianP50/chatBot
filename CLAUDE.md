@@ -161,6 +161,34 @@ juntas. El plan original de 6 etapas queda en 5.
 - `WhatsAppSendException` se captura alrededor de la llamada al orquestador: se loguea con
   `HttpStatusCode`/`MetaErrorCode`/`FbtraceId` y la función igual devuelve 200.
 
+## Datos semilla y seed tool (Etapa 5)
+
+- `ChatBot.Seed/` es un proyecto de consola separado del Function App (no se despliega a Azure):
+  referencia `ChatBot.csproj` para reutilizar `DepartmentEntity`/`DepartmentOptionEntity` en vez
+  de duplicar el esquema. `SeedData.cs` define en código el guion real de departamentos/opciones;
+  `Program.cs` hace `UpsertEntity` (idempotente, se puede correr varias veces sin duplicar filas)
+  contra las tablas `Departments`/`DepartmentOptions` de la connection string que recibe.
+- Uso: `dotnet run --project ChatBot.Seed -- "<connection-string>"`, o sin argumento si la
+  variable de entorno `AzureWebJobsStorage` ya apunta al storage account correcto (local con
+  Azurite: `UseDevelopmentStorage=true`; contra el storage account real: su connection string).
+  Las tablas se crean solas (`CreateIfNotExistsAsync`) si no existen.
+- Guion actual sembrado (todas las asesoras apuntan hoy al número de pruebas de Cristian,
+  `573112258040`, mientras se asignan los números definitivos de cada asesora):
+  1. Facturación → Pago de proveedores, Estado de cuenta.
+  2. Daños → Inquietudes de convivencia, Mantenimientos.
+  3. Paz y salvo → Solicitud de paz y salvo, Certificados.
+  4. Otras consultas → Consultas generales, Emergencias fuera del horario laboral.
+  5. Reportar pagos → sin submenú ni asesora (`TieneSubmenu = false`): ese número de Meta solo
+     recibe comprobantes, no es para contacto humano, así que su `MensajeDirecto` trae el enlace
+     `wa.me` ya embebido y codificado (mismo `Uri.EscapeDataString` que usa
+     `RedirectionLinkBuilder`) en vez de solo texto informativo.
+- Application Settings del Function App en Azure (mismas claves que `local.settings.json`, con
+  `__` para que Azure las traduzca a la sección `WhatsApp` de configuración): `WhatsApp__AccessToken`,
+  `WhatsApp__PhoneNumberId`, `WhatsApp__ApiVersion`, `WhatsApp__AppSecret`, `WhatsApp__VerifyToken`.
+  `AzureWebJobsStorage` ya la gestiona Azure al crear el Function App (Consumption plan); el seed
+  tool debe apuntar a ese mismo storage account para que el bot lea las filas que inserta.
+  Key Vault references quedan para más adelante (ver sección Stack), no es parte de esta etapa.
+
 ## Avance por etapas
 
 - [x] Etapa 1: Dominio + persistencia en Table Storage.
@@ -168,8 +196,10 @@ juntas. El plan original de 6 etapas queda en 5.
 - [x] Etapa 3: Orquestador de conversación + construcción de menús y enlaces wa.me.
 - [x] Etapa 4: Function HTTP del webhook (GET/POST) — conecta firma + idempotencia + parsing de
       payload + orquestador.
-- [ ] Etapa 5 (antes "6"): Configuración, secretos y datos semilla (poblar Departments/DepartmentOptions,
-      AccessToken/PhoneNumberId reales, Key Vault). Siguiente paso.
+- [x] Etapa 5: Datos semilla reales (`ChatBot.Seed`) para Departments/DepartmentOptions y claves
+      de Application Settings documentadas. Pendiente que el usuario cargue los valores reales de
+      `WhatsApp__AccessToken`/`PhoneNumberId`/`AppSecret` en el Function App ya creado en Azure y
+      corra el seed contra el storage account real.
 
 Se desarrolla por etapas: no generar toda la solución de una sola vez, cada etapa entrega código
 funcional y se explica antes de seguir.
