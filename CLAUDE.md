@@ -133,15 +133,43 @@ juntas. El plan original de 6 etapas queda en 5.
   usando `Uri.EscapeDataString` — produce el mismo formato de codificación del ejemplo de Meta
   (`%20`, `%2C`, etc.).
 
+## Function HTTP del webhook (Etapa 4)
+
+- `Functions/WebhookFunction.cs` es el único punto de entrada HTTP, con dos funciones sobre la
+  misma ruta `webhook`: `WebhookVerify` (GET, verificación de Meta) y `WebhookReceive` (POST,
+  eventos entrantes). No conoce estados de conversación: solo traduce el payload crudo a
+  `IncomingUserMessage` y delega en `IConversationOrchestrator`.
+- `WebhookVerify` responde el `hub.challenge` tal cual (texto plano, no JSON) solo si
+  `hub.mode=subscribe` y `hub.verify_token` coincide con `WhatsAppOptions.VerifyToken`; si no,
+  403.
+- `WebhookReceive` lee el body crudo en bytes (antes de deserializar) y lo pasa a
+  `IWebhookSignatureValidator.IsValid`. Firma inválida → 401 sin procesar nada. Firma válida →
+  siempre se responde 200 a Meta de ahí en adelante, incluso si falla el parseo, el envío de
+  WhatsApp, o cualquier otro paso (se loguea en `ILogger`, no se reintenta), según la regla de
+  diseño de la sección Arquitectura.
+- Recorre `entry[].changes[].value`: si `messages` viene vacío/ausente (el `value` solo trae
+  `statuses`), se ignora ese `change` completo sin tocar el orquestador.
+- Por cada `WhatsAppMessage`: si falta `from_user_id` (BSUID) o `id` (wamid) se descarta con
+  log de error (no se puede identificar al usuario ni garantizar idempotencia). Si no,
+  `IProcessedMessageRepository.TryMarkAsProcessedAsync` decide si es duplicado (reintento de
+  Meta) antes de construir el `IncomingUserMessage`.
+- Mapeo a `IncomingUserMessage`: `Text` solo se llena si `message.Type == "text"`;
+  `SelectedOptionId` solo si `message.Type == "interactive"` (`list_reply` o `button_reply`).
+  Cualquier otro tipo (audio, imagen, sticker, ubicación, etc.) llega con ambos en `null`, y es
+  el orquestador quien decide que eso reenvía el menú/submenú — la Function no distingue tipos
+  no soportados de texto libre no reconocido.
+- `WhatsAppSendException` se captura alrededor de la llamada al orquestador: se loguea con
+  `HttpStatusCode`/`MetaErrorCode`/`FbtraceId` y la función igual devuelve 200.
+
 ## Avance por etapas
 
 - [x] Etapa 1: Dominio + persistencia en Table Storage.
 - [x] Etapa 2: Cliente WhatsApp Cloud API (envío, firma, DTOs).
 - [x] Etapa 3: Orquestador de conversación + construcción de menús y enlaces wa.me.
-- [ ] Etapa 4: Function HTTP del webhook (GET/POST) — conecta firma + idempotencia + parsing de
-      payload + orquestador. Siguiente paso.
+- [x] Etapa 4: Function HTTP del webhook (GET/POST) — conecta firma + idempotencia + parsing de
+      payload + orquestador.
 - [ ] Etapa 5 (antes "6"): Configuración, secretos y datos semilla (poblar Departments/DepartmentOptions,
-      AccessToken/PhoneNumberId reales, Key Vault).
+      AccessToken/PhoneNumberId reales, Key Vault). Siguiente paso.
 
 Se desarrolla por etapas: no generar toda la solución de una sola vez, cada etapa entrega código
 funcional y se explica antes de seguir.
