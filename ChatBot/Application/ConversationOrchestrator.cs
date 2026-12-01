@@ -159,10 +159,13 @@ public class ConversationOrchestrator : IConversationOrchestrator
             if (option is { Activo: true })
             {
                 var link = _linkBuilder.Build(option);
-                await _sender.SendTextMessageAsync(
+                await _sender.SendCtaUrlMessageAsync(
                     conversation.PartitionKey,
                     conversation.NumeroTelefono,
-                    $"Para continuar con *{option.Etiqueta}*, pulsa el siguiente enlace y envía el mensaje que ya dejamos preparado:\n\n{link}",
+                    new CtaUrlMessage(
+                        BodyText: $"Para continuar con *{option.Etiqueta}*, pulsa el botón y envía el mensaje que ya dejamos preparado.",
+                        DisplayText: "Abrir chat",
+                        Url: link),
                     cancellationToken).ConfigureAwait(false);
 
                 conversation.Estado = nameof(ConversationState.Redirigido);

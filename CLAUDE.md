@@ -81,9 +81,10 @@ cualquier estado: "menú" (reinicia a `EsperandoMenuPrincipal`), "cancelar" (`Co
 
 ## Cliente de WhatsApp Cloud API (Etapa 2)
 
-- `IWhatsAppSender` (Application) expone solo dos operaciones: texto libre e interactive list,
-  usando `InteractiveListMessage`/`Section`/`Row` — un modelo propio, no la forma de Meta. Así,
-  quien construya un menú (Etapa 5) no depende del formato de Graph API.
+- `IWhatsAppSender` (Application) expone tres operaciones: texto libre, interactive list, y botón
+  CTA URL (`CtaUrlMessage`: cuerpo + texto de botón + url), cada una con su propio modelo —
+  no la forma de Meta. Así, quien construya un menú o una redirección no depende del formato de
+  Graph API.
 - `WhatsAppCloudApiClient` (Infrastructure/WhatsApp) traduce ese modelo a `SendTextMessageRequest` /
   `SendInteractiveListRequest` y hace POST a `{PhoneNumberId}/messages`. **Siempre** envía por
   `"recipient"` (BSUID, ver sección de identidad de usuario más arriba) y **además** envía `"to"`
@@ -139,7 +140,9 @@ juntas. El plan original de 6 etapas queda en 5.
 - `IRedirectionLinkBuilder`/`RedirectionLinkBuilder` arma el `wa.me/<numero>?text=<mensaje>` desde
   `DepartmentOptionEntity` (número y plantilla siempre de configuración, nunca fijos en código),
   usando `Uri.EscapeDataString` — produce el mismo formato de codificación del ejemplo de Meta
-  (`%20`, `%2C`, etc.).
+  (`%20`, `%2C`, etc.). `ConversationOrchestrator.HandleSubmenuAsync` no manda ese link como texto
+  plano: lo envía con `IWhatsAppSender.SendCtaUrlMessageAsync` (botón CTA URL con ícono de enlace,
+  texto de botón fijo "Abrir chat"), para que no se vea como una URL pelada en el chat.
 
 ## Function HTTP del webhook (Etapa 4)
 

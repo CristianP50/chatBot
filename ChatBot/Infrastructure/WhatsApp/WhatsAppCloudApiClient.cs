@@ -65,6 +65,29 @@ public class WhatsAppCloudApiClient : IWhatsAppSender
         await PostMessageAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task SendCtaUrlMessageAsync(string recipientUserId, string? recipientPhoneNumber, CtaUrlMessage message, CancellationToken cancellationToken = default)
+    {
+        var request = new SendCtaUrlRequest
+        {
+            To = string.IsNullOrEmpty(recipientPhoneNumber) ? null : recipientPhoneNumber,
+            Recipient = recipientUserId,
+            Interactive = new CtaUrlPayload
+            {
+                Body = new CtaUrlBody { Text = message.BodyText },
+                Action = new CtaUrlAction
+                {
+                    Parameters = new CtaUrlActionParameters
+                    {
+                        DisplayText = message.DisplayText,
+                        Url = message.Url,
+                    },
+                },
+            },
+        };
+
+        await PostMessageAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task PostMessageAsync<TRequest>(TRequest request, CancellationToken cancellationToken)
     {
         var phoneNumberId = _options.CurrentValue.PhoneNumberId;

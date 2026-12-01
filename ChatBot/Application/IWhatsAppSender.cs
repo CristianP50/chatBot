@@ -12,4 +12,6 @@ public interface IWhatsAppSender
     Task SendTextMessageAsync(string recipientUserId, string? recipientPhoneNumber, string text, CancellationToken cancellationToken = default);
 
     Task SendInteractiveListAsync(string recipientUserId, string? recipientPhoneNumber, InteractiveListMessage list, CancellationToken cancellationToken = default);
+
+    Task SendCtaUrlMessageAsync(string recipientUserId, string? recipientPhoneNumber, CtaUrlMessage message, CancellationToken cancellationToken = default);
 }
