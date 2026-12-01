@@ -11,7 +11,7 @@ public class WhatsAppOptions
 
     public string AccessToken { get; set; } = string.Empty;
     public string PhoneNumberId { get; set; } = string.Empty;
-    public string ApiVersion { get; set; } = "v21.0";
+    public string ApiVersion { get; set; } = "v25.0";
     public string AppSecret { get; set; } = string.Empty;
     public string VerifyToken { get; set; } = string.Empty;
 }
